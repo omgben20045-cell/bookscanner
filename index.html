@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BookScanner</title>
+<style>
+  /* Meta Ray-Ban Display: additive display, so black = see-through. */
+  :root { --text:#f2f2f2; --dim:#a8a8a8; --accent:#6fd3ff; --good:#7dffa8; --warn:#ffd166; --bad:#ff8a8a;
+          --panel:#161616; --line:#3a3a3a; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:#000; color:var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display:grid; grid-template-rows:auto minmax(0,1fr) auto; padding:4vmin 5vmin; gap:3vmin; }
+  header { display:flex; justify-content:space-between; align-items:baseline; color:var(--dim); font-size:1rem; gap:2vmin; }
+  header strong { color:var(--accent); font-size:1.1rem; white-space:nowrap; }
+  #stats { text-align:right; }
+  main { min-block-size:0; overflow-y:auto; }
+  section[hidden] { display:none; }
+
+  h1 { font-size:1.35rem; margin:0 0 2.5vmin; font-weight:700; }
+  label { display:block; color:var(--dim); font-size:1rem; margin:0 0 1.5vmin; }
+  input[type="search"], input[type="text"] { width:100%; font:inherit; font-size:1.35rem; color:var(--text);
+    background:var(--panel); border:2px solid var(--line); border-radius:12px; padding:.6em .7em; }
+  .row { display:flex; gap:2.5vmin; margin-top:3vmin; }
+  .stack { display:flex; flex-direction:column; gap:2.5vmin; }
+  button { flex:1; font:inherit; font-size:1.2rem; font-weight:600; color:var(--text); text-align:center;
+    background:var(--panel); border:2px solid var(--line); border-radius:12px; padding:.65em .5em; }
+  button.primary { border-color:var(--accent); color:var(--accent); }
+  button.big { font-size:1.4rem; padding:.8em .5em; }
+  button:disabled { opacity:.4; }
+  :focus-visible { outline:4px solid var(--accent); outline-offset:3px; }
+
+  .title { font-size:1.45rem; font-weight:700; line-height:1.2; margin:0 0 1vmin; }
+  .meta { color:var(--dim); font-size:1.05rem; margin:0 0 2vmin; }
+  .warn { color:var(--warn); font-weight:700; font-size:1.05rem; margin:0 0 2vmin; }
+  .loc { color:var(--dim); font-size:1rem; margin:2vmin 0 0; }
+  .loc b { color:var(--text); }
+  .price { font-size:1.9rem; font-weight:800; color:var(--good); margin:1vmin 0; }
+  .price.none { font-size:1.15rem; color:var(--dim); font-weight:600; }
+  .card { background:var(--panel); border:2px solid var(--line); border-radius:12px; padding:2.5vmin 3vmin; margin-bottom:2.5vmin; text-align:left; display:block; width:100%; }
+  .card .t { font-weight:700; font-size:1.15rem; }
+  .card .s { color:var(--dim); font-size:1rem; margin-top:.5vmin; }
+  .card .p { color:var(--good); font-weight:700; }
+  .note { font-size:1.05rem; margin:1vmin 0 0; }
+
+  footer { min-height:1.6em; font-size:1.1rem; color:var(--dim); }
+  footer.ok { color:var(--good); } footer.err { color:var(--bad); }
+</style>
+</head>
+<body>
+  <header>
+    <strong>📚 BookScanner</strong>
+    <span id="stats"></span>
+  </header>
+
+  <main>
+    <!-- Home -->
+    <section id="v-home">
+      <div class="stack">
+        <button id="goAdd" class="primary big" type="button">➕ Add books</button>
+        <button id="goFind" class="big" type="button">🔍 Find a book</button>
+        <button id="goLoc" type="button">📍 Location: <span class="locName"></span></button>
+      </div>
+    </section>
+
+    <!-- Add: say the book -->
+    <section id="v-add" hidden>
+      <h1>Add a book</h1>
+      <label for="addQ">Say the title, author, or ISBN</label>
+      <input id="addQ" type="search" autocomplete="off" placeholder="e.g. The Hobbit Tolkien">
+      <div class="row"><button id="addGo" class="primary" type="button">Look it up</button></div>
+      <p class="loc">Saving to: <b class="locName"></b></p>
+    </section>
+
+    <!-- Add: confirm -->
+    <section id="v-confirm" hidden>
+      <p class="title" id="cTitle"></p>
+      <p class="meta" id="cMeta"></p>
+      <p class="warn" id="cDup" hidden></p>
+      <label for="cNote">Note (optional)</label>
+      <input id="cNote" type="text" autocomplete="off" placeholder="Tap to add a note">
+      <div class="row">
+        <button id="cAdd" class="primary" type="button">Add</button>
+        <button id="cNext" type="button">Not it</button>
+      </div>
+      <p class="loc">Location: <b class="locName"></b></p>
+    </section>
+
+    <!-- Find: search your catalog -->
+    <section id="v-find" hidden>
+      <h1>Find in my books</h1>
+      <label for="findQ">Say a title, author, or ISBN</label>
+      <input id="findQ" type="search" autocomplete="off" placeholder="e.g. Tolkien">
+      <div class="row"><button id="findGo" class="primary" type="button">Search</button></div>
+      <div id="findResults" style="margin-top:3vmin"></div>
+    </section>
+
+    <!-- Location -->
+    <section id="v-loc" hidden>
+      <h1>Where are these books?</h1>
+      <label for="locQ">Shelf, room, or box (saved with each book)</label>
+      <input id="locQ" type="text" autocomplete="off" placeholder="e.g. Office shelf 2">
+      <div class="row">
+        <button id="locSave" class="primary" type="button">Save</button>
+        <button id="locClear" type="button">None</button>
+      </div>
+    </section>
+  </main>
+
+  <footer id="status" role="status" aria-live="polite"></footer>
+
+<script>
+/* ====== PASTE YOUR APPS SCRIPT WEB APP URL BETWEEN THE QUOTES ====== */
+const API_URL = 'PASTE_YOUR_APPS_SCRIPT_URL_HERE';
+/* ================================================================== */
+
+const $ = (id) => document.getElementById(id);
+const VIEWS = ['home', 'add', 'confirm', 'find', 'loc'];
+const state = { candidates: [], index: 0, existing: null, busy: false, location: '' };
+
+/* ---------- Server ---------- */
+async function api(action, data) {
+  if (!API_URL.startsWith('https://')) throw new Error('Set API_URL in index.html first');
+  const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action }, data || {})) });
+  let out;
+  try { out = await res.json(); } catch (e) { throw new Error('Server returned something unexpected'); }
+  if (!out.ok) throw new Error(out.error || 'Something went wrong');
+  return out;
+}
+
+/* ---------- Helpers ---------- */
+const money = (n) => (n == null ? '' : '$' + Number(n).toFixed(2));
+function speak(text) {
+  try { if ('speechSynthesis' in window) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); } }
+  catch (e) { /* optional */ }
+}
+function status(text, kind) { const el = $('status'); el.textContent = text || ''; el.className = kind || ''; }
+function setBusy(on, text) {
+  state.busy = on;
+  document.querySelectorAll('button').forEach((b) => { b.disabled = on; });
+  if (on) status(text || 'Working…');
+  else if (!$('v-confirm').hidden) $('cNext').disabled = state.candidates.length < 2;
+}
+function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+
+/* ---------- Location (remembered on this device) ---------- */
+function loadLocation() { try { state.location = localStorage.getItem('bs_location') || ''; } catch (e) {} renderLocation(); }
+function saveLocation(v) { state.location = v; try { localStorage.setItem('bs_location', v); } catch (e) {} renderLocation(); }
+function renderLocation() { document.querySelectorAll('.locName').forEach((el) => { el.textContent = state.location || 'not set'; }); }
+
+/* ---------- Views & Back gesture ---------- */
+const FOCUS = { home: 'goAdd', add: 'addQ', confirm: 'cAdd', find: 'findQ', loc: 'locQ' };
+function show(view, push) {
+  VIEWS.forEach((v) => { $('v-' + v).hidden = v !== view; });
+  if (push) history.pushState({ view }, '');
+  const f = $(FOCUS[view]); if (f) f.focus();
+}
+window.addEventListener('popstate', (e) => {
+  const v = (e.state && e.state.view) || 'home';
+  // Never land back on a stale confirm screen.
+  show(v === 'confirm' ? 'add' : v, false);
+});
+
+/* ---------- Stats ---------- */
+function renderStats(s) {
+  if (!s || typeof s.count !== 'number') return;
+  let t = s.count + ' book' + (s.count === 1 ? '' : 's');
+  if (s.priced) t += ' · ' + money(s.totalValue);
+  $('stats').textContent = t;
+}
+function refreshStats() { api('stats').then(renderStats).catch(() => {}); }
+
+/* ---------- Add flow ---------- */
+async function lookUp() {
+  const query = $('addQ').value.trim();
+  if (state.busy || $('v-add').hidden) return; // ignore stray change events after leaving this screen
+  if (!query) { status('Tap the box and say a title first', 'err'); return; }
+  setBusy(true, 'Looking up “' + query + '”…');
+  try {
+    const r = await api('lookup', { query });
+    if (!r.candidates.length) { status('Couldn’t find that. Try title + author, or the ISBN.', 'err'); speak('Couldn’t find that book.'); return; }
+    Object.assign(state, { candidates: r.candidates, index: 0, existing: r.existing });
+    $('cNote').value = '';
+    status('');
+    renderConfirm();
+    show('confirm', true);
+    speak(r.candidates[0].title + (r.existing ? '. You already have this one.' : ''));
+  } catch (e) { status(e.message, 'err'); }
+  finally { setBusy(false); }
+}
+
+function renderConfirm() {
+  const b = state.candidates[state.index];
+  $('cTitle').textContent = b.title;
+  $('cMeta').textContent = [b.author, b.year].filter(Boolean).join(' · ') +
+    (state.candidates.length > 1 ? '  (match ' + (state.index + 1) + ' of ' + state.candidates.length + ')' : '');
+  const ex = state.existing;
+  $('cDup').hidden = !ex;
+  if (ex) $('cDup').textContent = '⚠ Already have it (' + ex.id + (ex.location ? ', ' + ex.location : '') + ')' + (ex.price != null ? ' · ' + money(ex.price) : '');
+  $('cNext').disabled = state.busy || state.candidates.length < 2;
+}
+
+async function nextMatch() {
+  if (state.busy || state.candidates.length < 2) return;
+  state.index = (state.index + 1) % state.candidates.length;
+  const b = state.candidates[state.index];
+  state.existing = null;
+  renderConfirm();
+  speak(b.title);
+  if (b.isbn) { try { state.existing = (await api('check', { isbn: b.isbn })).existing; renderConfirm(); } catch (e) {} }
+  $('cNext').focus();
+}
+
+async function addCurrent() {
+  if (state.busy) return;
+  const b = Object.assign({}, state.candidates[state.index], { note: $('cNote').value.trim(), location: state.location });
+  setBusy(true, 'Adding…');
+  try {
+    const r = await api('add', { book: b });
+    $('addQ').value = '';
+    setBusy(false);
+    status('✓ ' + r.id + ' added: ' + b.title, 'ok');
+    speak('Added. Next book.');
+    history.back(); // back to "Add a book", ready for the next one
+    refreshStats();
+  } catch (e) { setBusy(false); status(e.message, 'err'); }
+}
+
+/* ---------- Find flow ---------- */
+async function findBooks() {
+  const query = $('findQ').value.trim();
+  if (state.busy) return;
+  if (!query) { status('Tap the box and say what to look for', 'err'); return; }
+  setBusy(true, 'Searching your books…');
+  try {
+    const r = await api('find', { query });
+    const box = $('findResults');
+    if (!r.results.length) { box.innerHTML = ''; status('Not in your sheet yet.', 'err'); speak('Not in your books yet.'); return; }
+    status(r.results.length + ' match' + (r.results.length === 1 ? '' : 'es'));
+    box.innerHTML = r.results.map((x) =>
+      '<div class="card">' +
+        '<div class="t">' + esc(x.title) + '</div>' +
+        '<div class="s">' + esc([x.author, x.id, x.location].filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="s">' + (x.price != null ? '<span class="p">' + money(x.price) + '</span>' + (x.where ? ' · ' + esc(x.where) : '') : 'No price yet') + '</div>' +
+        (x.note ? '<p class="note">📝 ' + esc(x.note) + '</p>' : '') +
+      '</div>').join('');
+    const top = r.results[0];
+    speak(top.title + '. ' + (top.price != null ? 'Worth about ' + money(top.price) + '.' : 'No price yet.') + (top.location ? ' Location: ' + top.location + '.' : ''));
+  } catch (e) { status(e.message, 'err'); }
+  finally { setBusy(false); }
+}
+
+/* ---------- Wiring ---------- */
+$('goAdd').addEventListener('click', () => { status(''); show('add', true); });
+$('goFind').addEventListener('click', () => { status(''); $('findResults').innerHTML = ''; $('findQ').value = ''; show('find', true); });
+$('goLoc').addEventListener('click', () => { status(''); $('locQ').value = state.location; show('loc', true); });
+$('addGo').addEventListener('click', lookUp);
+$('addQ').addEventListener('change', () => { if ($('addQ').value.trim()) lookUp(); });
+$('cAdd').addEventListener('click', addCurrent);
+$('cNext').addEventListener('click', nextMatch);
+$('findGo').addEventListener('click', findBooks);
+$('findQ').addEventListener('change', () => { if ($('findQ').value.trim()) findBooks(); });
+$('locSave').addEventListener('click', () => { saveLocation($('locQ').value.trim()); status('📍 ' + (state.location || 'No location'), 'ok'); history.back(); });
+$('locClear').addEventListener('click', () => { saveLocation(''); status('Location cleared', 'ok'); history.back(); });
+
+/* ---------- Optional: Meta AI voice tools (WebMCP, developer preview) ---------- */
+if (document.modelContext && document.modelContext.registerTool) {
+  try {
+    document.modelContext.registerTool({
+      name: 'add_book_to_catalog',
+      description: 'Add a book to the user\'s book catalog spreadsheet with an optional note. Use when the user asks to add, log, scan, or catalog a book.',
+      inputSchema: { type: 'object', required: ['title'], properties: {
+        title: { type: 'string', description: 'Book title' },
+        author: { type: 'string', description: 'Author, if known' },
+        isbn: { type: 'string', description: 'ISBN, if known' },
+        note: { type: 'string', description: 'The user\'s note about this copy, if any' } } },
+      execute: async (input) => {
+        const title = String((input && input.title) || '').trim().slice(0, 300);
+        if (!title) throw new Error('A title is required');
+        const r = await api('add', { book: { title, author: String(input.author || '').slice(0, 200),
+          isbn: String(input.isbn || '').slice(0, 20), note: String(input.note || '').slice(0, 1000), location: state.location } });
+        status('✓ ' + r.id + ' added: ' + title, 'ok');
+        refreshStats();
+        return { added: true, id: r.id, title, total_books: r.count };
+      }
+    });
+    document.modelContext.registerTool({
+      name: 'find_book_in_catalog',
+      description: 'Look up a book in the user\'s own catalog: whether they own it, where it is, their note, and its price if one was added.',
+      inputSchema: { type: 'object', required: ['query'], properties: {
+        query: { type: 'string', description: 'Title, author, or ISBN' } } },
+      annotations: { readOnlyHint: true },
+      execute: async (input) => {
+        const query = String((input && input.query) || '').trim().slice(0, 200);
+        if (!query) throw new Error('A query is required');
+        const r = await api('find', { query });
+        return { matches: r.results.slice(0, 5).map((x) => ({ id: x.id, title: x.title, author: x.author,
+          location: x.location || null, note: x.note || null, price: x.price != null ? money(x.price) : null })) };
+      }
+    });
+  } catch (e) { /* buttons still work */ }
+}
+
+/* ---------- Start ---------- */
+history.replaceState({ view: 'home' }, '');
+loadLocation();
+refreshStats();
+show('home', false);
+</script>
+</body>
+</html>
